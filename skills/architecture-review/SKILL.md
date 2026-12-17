@@ -135,7 +135,7 @@ When the user wants alternatives, or grilling leaves more than one plausible int
 
 When the design is settled, summarise it: the deepened module, its interface, the seam, the adapters, the files that change, and the tests to add and delete (replace, don't layer). Then ask whether to implement it.
 
-If the user says yes and the `feature-dev` skill is available, run it starting at **Phase 5 (Implementation)**, passing this summary as the approved architecture; the review has already done discovery, exploration, clarification, and design. Its Phase 6 reviews the change with `code-reviewer`. Without `feature-dev`, implement directly, following the `lean-builds` skill if it is available.
+If the user says yes and the `feature-dev` skill is available, run it starting at **Phase 5 (Implementation)**, passing this summary as the approved architecture; the review has already done discovery, exploration, clarification, and design. Its Phase 6 reviews the change with `code-reviewer`. Without `feature-dev`, implement directly.
 
 ## Finish
 

@@ -154,7 +154,7 @@ Goal: Build the feature.
 
 **Do not start without explicit user approval.**
 
-Follow the `lean-builds` skill during this phase if it is available. If it is not, keep to its core rules: edit existing files instead of rewriting them, read only the line ranges you need, never reread a file you just wrote or edited, keep command and test output short, and run only the tests that cover your change until the final check.
+Keep context and edits tight during this phase: edit existing files instead of rewriting them, read only the line ranges you need, never reread a file you just wrote or edited, keep command and test output short, and run only the tests that cover your change until the final check.
 
 1. Wait for approval.
 2. Re-read only the relevant files that changed since you read them. Rely on what you already know for the rest.

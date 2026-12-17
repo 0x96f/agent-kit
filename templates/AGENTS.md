@@ -6,7 +6,7 @@ Not populated yet. On first use in this repository, explore the top-level layout
 
 ## Verification
 
-Run targeted checks while iterating, and run the full checks before marking work complete. Every bug fix must include a test that fails without the fix.
+Run targeted checks while iterating, and run the full checks before marking work complete. Every bug fix must include a test that fails without the fix. When code handles untrusted input such as file paths, archives, network or device replies, or stored secrets, add at least one hostile test per trust boundary.
 
 Not populated yet. On first use in this repository, inspect the project configuration and scripts to find the real lint, typecheck, targeted test, and full test commands, then replace this paragraph with that list.
 
@@ -20,8 +20,10 @@ Not populated yet. On first use in this repository, inspect the project configur
 ## Boundaries and failure escalation
 
 - Touch only files required for the current task. Do not delete existing tests or refactor unrelated code.
+- Edit existing files in place instead of rewriting them whole, read only the line ranges you need, avoid rereading files you just edited, and filter or truncate long command output.
 - Ask before adding a new dependency.
 - If the same lint, typecheck, or test error fails twice in a row, stop editing. Print the exact error output, state the proposed fix, and wait for user confirmation.
+- Before finishing, wait for or stop any background tasks, agents, or dev servers you started, and leave no placeholder markers in files you touched.
 
 ## Docs and writing
 
@@ -39,14 +41,13 @@ Not populated yet. On first use in this repository, inspect the project configur
 
 Load the matching installed skill instead of improvising the workflow. Skip any entry for a skill not installed in this project.
 
-| Situation                                               | Skill                 | Notes                                                |
-| ------------------------------------------------------- | --------------------- | ---------------------------------------------------- |
-| New feature or multi-file functionality                 | `feature-dev`         | Skip for trivial one-file fixes                      |
-| Multi-file build, refactor, or untrusted input handling | `lean-builds`         | Follow during implementation and run its finish gate |
-| Tracing how existing code works                         | `code-explorer`       | Read-only codebase analysis                          |
-| Design blueprint without full implementation flow       | `code-architect`      | Use when only a plan is requested                    |
-| Diff or file review for bugs and conventions            | `code-reviewer`       | General quality review                               |
-| Security audit of a diff, branch, or PR                 | `security-review`     | Exploitable vulnerabilities only, not general review |
-| Creating or revising project documentation              | `docs-writer`         | Skip for tiny wording fixes                          |
-| Deepening shallow modules or architecture review        | `architecture-review` | Run only when explicitly requested                   |
-| Locating design friction in one area                    | `architecture-scout`  | Read-only scan without proposing interfaces          |
+| Situation                                         | Skill                 | Notes                                                |
+| ------------------------------------------------- | --------------------- | ---------------------------------------------------- |
+| New feature or multi-file functionality           | `feature-dev`         | Skip for trivial one-file fixes                      |
+| Tracing how existing code works                   | `code-explorer`       | Read-only codebase analysis                          |
+| Design blueprint without full implementation flow | `code-architect`      | Use when only a plan is requested                    |
+| Diff or file review for bugs and conventions      | `code-reviewer`       | General quality review                               |
+| Security audit of a diff, branch, or PR           | `security-review`     | Exploitable vulnerabilities only, not general review |
+| Creating or revising project documentation        | `docs-writer`         | Skip for tiny wording fixes                          |
+| Deepening shallow modules or architecture review  | `architecture-review` | Run only when explicitly requested                   |
+| Locating design friction in one area              | `architecture-scout`  | Read-only scan without proposing interfaces          |

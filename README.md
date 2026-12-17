@@ -2,7 +2,7 @@
 
 A starter AI setup you can drop into any project and adapt as your team goes.
 
-Most repos either have no shared agent setup or collect one-off instructions that drift out of date. This repo gives you a simple starting point for coding agents that read `AGENTS.md` and `SKILL.md`. It ships with starter project instructions, nine skills, and four read-only subagents. The installer handles Claude Code, OpenCode, and other standard agents like Codex, Antigravity, and Pi. Copy it into a project, change the rules that clash with how your team works, and add your own pieces as the codebase grows.
+Most repos either have no shared agent setup or collect one-off instructions that drift out of date. This repo gives you a simple starting point for coding agents that read `AGENTS.md` and `SKILL.md`. It ships with starter project instructions, eight skills, and four read-only subagents. The installer handles Claude Code, OpenCode, and other standard agents like Codex, Antigravity, and Pi. Copy it into a project, change the rules that clash with how your team works, and add your own pieces as the codebase grows.
 
 ## What is included
 
@@ -20,7 +20,6 @@ Each skill lives in `skills/<name>/SKILL.md`, the Agent Skills format read by Cl
 | Skill                 | What it does                                                                         |
 | --------------------- | ------------------------------------------------------------------------------------ |
 | `feature-dev`         | Runs a seven-phase workflow for new features and multi-file work                     |
-| `lean-builds`         | Sets cost, scope, and safety rules for long builds and untrusted input               |
 | `code-explorer`       | Traces how existing features work across the codebase without editing files          |
 | `code-architect`      | Writes design blueprints and implementation plans                                    |
 | `code-reviewer`       | Reviews diffs or files for bugs, logic errors, and convention issues                 |
@@ -95,7 +94,6 @@ Several skills in this repo are modified versions of work by other authors:
 
 - **[waybarrios](https://github.com/waybarrios)**, from [opencode-power-pack](https://github.com/waybarrios/opencode-power-pack): `code-architect`, `code-explorer`, `code-reviewer`, `feature-dev`, and `security-review`. The first four derive from Anthropic's [claude-plugins-official](https://github.com/anthropics/claude-plugins-official) under Apache-2.0, and `security-review` derives from Anthropic's [claude-code-security-review](https://github.com/anthropics/claude-code-security-review) under MIT.
 - **[mattpocock](https://github.com/mattpocock)**, from [skills](https://github.com/mattpocock/skills): `architecture-review` and `architecture-scout`, based on `improve-codebase-architecture`.
-- **[aicodeking](https://github.com/aicodeking)**, from [Fable-Cheap](https://github.com/aicodeking/Fable-Cheap): `lean-builds`.
 
 Their licenses are in [`licenses/`](licenses/).
 

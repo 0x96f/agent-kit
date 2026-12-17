@@ -66,11 +66,10 @@ defaults, supported behavior, or successful validation.
 
 ## 3. Write
 
-Write the docs yourself. Follow the `lean-builds` skill if it is available:
-edit existing files instead of rewriting them, read only the ranges you need,
-and do not reread files you just wrote. The workspace may be shared, so
-preserve edits you did not make. Keep production code changes outside this
-task.
+Write the docs yourself. Edit existing files instead of rewriting them, read
+only the ranges you need, and do not reread files you just wrote. The
+workspace may be shared, so preserve edits you did not make. Keep production
+code changes outside this task.
 
 Include prerequisites, concrete examples, and expected results where they
 help the reader complete the task. Match detail to the requested document:
