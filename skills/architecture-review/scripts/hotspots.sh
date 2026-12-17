@@ -14,7 +14,7 @@ set -euo pipefail
 commits=200
 limit=25
 
-usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { printf 'hotspots: %s\n' "$*" >&2; exit 2; }
 
 while [ $# -gt 0 ]; do

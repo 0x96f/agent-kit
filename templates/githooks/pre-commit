@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# pre-commit - block commits on main/master, staged secret files, and newly added markers.
+#
+# Install in a repo:
+#   cp -R templates/githooks .githooks
+#   git config core.hooksPath .githooks
+#
+# Escape hatches for deliberate overrides:
+#   ALLOW_MAIN_COMMIT=1   allow committing on main or master
+#   ALLOW_SECRET_FILE=1   allow staging a file matching secret patterns
+#   ALLOW_PLACEHOLDERS=1  allow staging @@...@@ placeholder markers
+
+set -euo pipefail
+
+# 1. Block direct commits on main or master.
+branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)
+if [ "$branch" = "main" ] || [ "$branch" = "master" ]; then
+  if [ "${ALLOW_MAIN_COMMIT:-0}" != "1" ]; then
+    printf 'pre-commit: direct commits on %s are blocked.\n' "$branch" >&2
+    printf 'Create a branch first, or override with ALLOW_MAIN_COMMIT=1.\n' >&2
+    exit 1
+  fi
+fi
+
+# 2. Block staged files that look like secrets or private keys.
+if [ "${ALLOW_SECRET_FILE:-0}" != "1" ]; then
+  bad_files=""
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    base=$(basename "$path")
+    case "$base" in
+      .env.example|.env.sample|.env.template|*.pub)
+        continue
+        ;;
+      .env|.env.*|*.pem|*.key|*.p12|*.pfx|id_rsa|id_rsa.*|id_ed25519|id_ed25519.*)
+        bad_files="${bad_files}  ${path}
+"
+        ;;
+    esac
+  done < <(git -c core.quotepath=false diff --cached --name-only --diff-filter=ACMR)
+
+  if [ -n "$bad_files" ]; then
+    printf 'pre-commit: refusing to commit potential secret file(s):\n%s' "$bad_files" >&2
+    printf 'Unstage them, or override with ALLOW_SECRET_FILE=1.\n' >&2
+    exit 1
+  fi
+fi
+
+# 3. Scan only staged added lines for conflict markers, private keys, and placeholders.
+scan_out=$(git -c core.quotepath=false diff --cached -U0 --no-color --diff-filter=ACMR \
+  | awk -v allow_ph="${ALLOW_PLACEHOLDERS:-0}" '
+    BEGIN {
+      file = ""
+      line = 0
+      hits = 0
+      c_start = "<<<<<<< "
+      c_end   = ">>>>>>> "
+      k_begin = "-----BEGIN "
+      k_end   = "PRIVATE KEY-----"
+    }
+    /^\+\+\+ b\// {
+      file = substr($0, 7)
+      next
+    }
+    /^@@ / {
+      # Parse +start from @@ -a,b +start,count @@
+      if (match($0, /\+[0-9]+/)) {
+        line = substr($0, RSTART + 1, RLENGTH - 1) + 0
+      }
+      next
+    }
+    /^\+/ && !/^\+\+\+/ {
+      text = substr($0, 2)
+      if (index(text, c_start) == 1 || index(text, c_end) == 1) {
+        if (hits < 20) printf "  %s:%d: conflict marker\n", file, line
+        hits++
+      } else if (index(text, k_begin) > 0 && index(text, k_end) > 0) {
+        if (hits < 20) printf "  %s:%d: private key header\n", file, line
+        hits++
+      } else if (allow_ph != "1" && text ~ /@@[A-Za-z0-9_]+@@/) {
+        if (hits < 20) printf "  %s:%d: unfilled placeholder marker\n", file, line
+        hits++
+      }
+      line++
+    }
+    END {
+      if (hits > 20) printf "  ... %d more matches\n", hits - 20
+      if (hits > 0) exit 1
+    }
+  ') || {
+    printf 'pre-commit: blocked staged additions:\n%s\n' "$scan_out" >&2
+    printf 'Fix the matches above (or set ALLOW_PLACEHOLDERS=1 for @@...@@ markers).\n' >&2
+    exit 1
+  }

@@ -6,7 +6,7 @@ Not populated yet. On first use in this repository, explore the top-level layout
 
 ## Verification
 
-Run targeted checks while iterating, and run the full checks before marking work complete. Every bug fix must include a test that fails without the fix. When code handles untrusted input such as file paths, archives, network or device replies, or stored secrets, add at least one hostile test per trust boundary.
+Run targeted checks while iterating, and run the full checks before marking work complete. Wrap noisy build or test commands with `scripts/quiet-run.sh` when present so passing runs stay on one line. Every bug fix must include a test that fails without the fix. When code handles untrusted input such as file paths, archives, network or device replies, or stored secrets, add at least one hostile test per trust boundary.
 
 Not populated yet. On first use in this repository, inspect the project configuration and scripts to find the real lint, typecheck, targeted test, and full test commands, then replace this paragraph with that list.
 
@@ -34,6 +34,7 @@ Not populated yet. On first use in this repository, inspect the project configur
 ## Parallel subagents
 
 - Assign each parallel subagent disjoint files or packages so two subagents never edit the same file at once.
+- When isolating parallel agents in separate git worktrees, create them with `scripts/worktree-init.sh` when present so untracked local env files stay linked.
 - Finish shared type, interface, or module changes before fanning out dependent work in parallel.
 - Have parallel subagents run targeted tests only. Review their combined diffs and run repo-wide checks once after all subagents finish.
 

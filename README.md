@@ -6,12 +6,14 @@ Most repos either have no shared agent setup or collect one-off instructions tha
 
 ## What is included
 
-### Project instructions
+### Project instructions and starter scripts
 
-`templates/` holds two starter files for a repository root:
+`templates/` holds starter files you can copy into a repository:
 
 - `templates/AGENTS.md` sets default rules for git workflow, verification, scope boundaries, docs, and parallel subagents, plus a routing table that points to the installed skills. Its `Project map` and `Verification` sections start blank so your agent can fill them in from the repo on first run.
 - `templates/CLAUDE.md` contains `@AGENTS.md`, so Claude Code reads the same file instead of keeping a second copy.
+- `templates/githooks/` holds starter `pre-commit` and `pre-push` hooks that block direct commits on `main`/`master`, staged secret files, newly added conflict markers or `@@...@@` placeholders, and unconfirmed pushes.
+- `templates/scripts/` holds `quiet-run.sh` to keep passing build and test output to one line, and `worktree-init.sh` to create isolated git worktrees outside the repo with untracked local `.env` files symlinked.
 
 ### Skills
 
@@ -39,7 +41,15 @@ The installer copies these agents alongside their skills. Without them, or in to
 ## Getting started
 
 1. Copy `templates/AGENTS.md` into the root of your project. Copy `templates/CLAUDE.md` too if anyone on the team uses Claude Code.
-2. Run `install.sh` from inside your project to copy the skills and agents into place. It asks which app to target and whether to install for the current project or for your user account:
+2. Optionally copy the starter git hooks and helper scripts into your project and point git at `.githooks`:
+
+```sh
+cp -R /path/to/agent-kit/templates/githooks .githooks
+git config core.hooksPath .githooks
+cp -R /path/to/agent-kit/templates/scripts scripts
+```
+
+3. Run `install.sh` from inside your project to copy the skills and agents into place. It asks which app to target and whether to install for the current project or for your user account:
 
 ```sh
 /path/to/agent-kit/install.sh
