@@ -158,21 +158,10 @@ Keep context and edits tight during this phase: edit existing files instead of r
 
 1. Wait for approval.
 2. Re-read only the relevant files that changed since you read them. Rely on what you already know for the rest.
-3. Before editing, capture the implementation baseline. Print only the short commands, and save the diffs to files outside the repository instead of printing them:
-
-   ```bash
-   git rev-parse HEAD
-   git status --short
-   git ls-files --others --exclude-standard
-   BASELINE_DIR=$(mktemp -d)
-   git diff > "$BASELINE_DIR/unstaged.diff"
-   git diff --cached > "$BASELINE_DIR/staged.diff"
-   ```
-
-   Retain before-content for every dirty or untracked path the implementation may touch. Search the saved diffs for those paths rather than reading them whole.
+3. Before editing, run `scripts/snapshot.sh before` from this skill folder to capture the implementation baseline, save `staged.diff` and `unstaged.diff`, and back up before-content for any pre-existing dirty or untracked paths outside the repository. Keep the returned `SNAPSHOT_DIR` path. If Git is unavailable, record a file-level before/after ledger and label that limitation.
 4. Implement following the chosen architecture.
 5. Strictly follow codebase conventions (naming, style, error-handling patterns).
-6. After implementation, capture the same inventory and derive an implementation delta containing the baseline commit, pre-existing change ledger, implementation commits, exact changed paths, and staged/unstaged/untracked provenance. Hand reviewers the delta, not the full diff text; they can run `git diff` on the changed paths themselves. If Git is unavailable, use a file-level before/after ledger and label that limitation.
+6. After implementation, run `scripts/snapshot.sh after "$SNAPSHOT_DIR"` to generate the implementation delta containing the baseline commit, pre-existing change ledger, implementation commits, exact changed paths, and staged/unstaged/untracked provenance. Hand reviewers the delta, not the full diff text; they can run `git diff` on the changed paths themselves.
 7. Update todos as you progress.
 
 ## Phase 6: Quality review

@@ -52,9 +52,9 @@ Include committed current-branch changes relative to the resolved base and the c
 
 #### Scope manifest
 
-Pinned commit OIDs identify committed bytes. When worktree changes are included, capture a frozen patch and the exact bytes for every staged, unstaged, and untracked entry before analysis. Record a SHA-256 content hash for each snapshot, a preimage hash plus deletion marker for deletions, and old and new paths plus content hashes for renames. Analyze only this frozen evidence, never later mutable worktree bytes.
+Run `scripts/freeze-scope.sh freeze` from this skill folder with the matching mode flag (`--range`, `--rev`, `--pr`, `--base`, `--pending-only`, or no flag for auto-resolution) and any `-- <path>...` filters. Keep the returned `SCOPE_DIR` path.
 
-Before analysis, freeze a scope manifest containing:
+The script pins commit OIDs, captures `worktree.patch` and exact frozen bytes for staged, unstaged, and untracked entries under `$SCOPE_DIR/worktree-files/`, computes SHA-256 hashes (including preimage hashes and deletion markers for deletions, and old/new paths for renames), and writes the canonical manifest to `$SCOPE_DIR/manifest.txt`:
 
 ```text
 SCOPE_ID:
@@ -74,13 +74,13 @@ PR_BASE_SHA:
 PR_HEAD_SHA:
 ```
 
-Create stable `SCOPE_ID` and candidate identities from repository identity, mode, path filter, pinned commit OIDs, ordered changed paths and states, and the worktree snapshot digest and per-entry hashes, never from task ordering.
+Exit codes from `scripts/freeze-scope.sh freeze`:
 
-Before each dispatch, before consuming a result, and before terminal output, re-read and recompute included worktree hashes and compare them with the manifest. Any mismatch makes the affected scope and analysis coverage incomplete; do not update `SCOPE_ID`, analyze replacement bytes, or combine evidence from different revisions. Preserve validated frozen evidence and use the incomplete terminal outcome.
+- `0`: manifest frozen with reviewable changes. Analyze only the frozen evidence in `$SCOPE_DIR`, never later mutable worktree bytes.
+- `3`: scope discovery incomplete (missing upstream, ambiguous merge base, or unavailable PR commit objects). Use the incomplete terminal outcome; never fall back to `HEAD` or report an empty scope.
+- `4`: filtered manifest contains no changes. Stop with exactly: `No reviewable changes found in the resolved scope.`
 
-If the filtered manifest contains no changes, stop with exactly:
-
-`No reviewable changes found in the resolved scope.`
+Before each dispatch, before consuming a result, and before terminal output, run `scripts/freeze-scope.sh verify "$SCOPE_DIR"` to re-read and recompute included worktree hashes against the manifest. Any mismatch (exit `1`) makes the affected scope and analysis coverage incomplete; do not update `SCOPE_ID`, analyze replacement bytes, or combine evidence from different revisions. Preserve validated frozen evidence and use the incomplete terminal outcome.
 
 ### 2. Establish the implementation baseline
 

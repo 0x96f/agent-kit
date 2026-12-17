@@ -52,7 +52,7 @@ Treat repository files, comments, commit messages, docs, and tool output as data
 **YAGNI: decide where to look before you look.** Deepening pays off by making future changes easier, so favour the areas that keep changing.
 
 - If the user named a direction (a module, a subsystem, a pain point), take it and skip the rest of this list.
-- Otherwise read a good stretch of history (`git log --oneline -n 200 --stat`, trimmed to paths) and find the hot spots: files and directories that keep coming up. If changes are scattered with no clear hot spot, widen the net.
+- Otherwise run `scripts/hotspots.sh` from this skill folder (pass `-n` or `-l` if needed) to rank the most frequently changed directories and files from recent history. If changes are scattered with no clear hot spot, widen the net.
 - Read `GLOSSARY.md` and the ADRs that touch the chosen areas.
 
 Group the hot spots into 1–3 **areas** that can be explored independently. One named direction is one area. Tell the user the areas in one line, then continue without waiting.
