@@ -1,42 +1,99 @@
-# Skills
+# agent-kit
 
-A collection of agent skills I've gathered from around the internet, modified to fit how I work, and use in my daily workflow.
+A starter AI setup you can drop into any project and adapt as your team goes.
 
-Credit for the originals goes to their authors. Each skill lives in `skills/<name>/` with a `SKILL.md`, which Claude Code, Codex, and OpenCode all read.
+Most repos either have no shared agent setup or collect one-off instructions that drift out of date. This repo gives you a simple starting point for coding agents that read `AGENTS.md` and `SKILL.md`. It ships with starter project instructions, nine skills, and four read-only subagents. The installer handles Claude Code, OpenCode, and other standard agents like Codex, Antigravity, and Pi. Copy it into a project, change the rules that clash with how your team works, and add your own pieces as the codebase grows.
 
-## Install
+## What is included
 
-Run the installer from the project you want the skills in. It asks which app to install for and whether to install for this project (the default) or for your user:
+### Project instructions
+
+`templates/` holds two starter files for a repository root:
+
+- `templates/AGENTS.md` sets default rules for git workflow, verification, scope boundaries, docs, and parallel subagents, plus a routing table that points to the installed skills. Its `Project map` and `Verification` sections start blank so your agent can fill them in from the repo on first run.
+- `templates/CLAUDE.md` contains `@AGENTS.md`, so Claude Code reads the same file instead of keeping a second copy.
+
+### Skills
+
+Each skill lives in `skills/<name>/SKILL.md`, the Agent Skills format read by Claude Code, Codex, OpenCode, Antigravity, Pi, and other compatible tools.
+
+| Skill                 | What it does                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------ |
+| `feature-dev`         | Runs a seven-phase workflow for new features and multi-file work                     |
+| `lean-builds`         | Sets cost, scope, and safety rules for long builds and untrusted input               |
+| `code-explorer`       | Traces how existing features work across the codebase without editing files          |
+| `code-architect`      | Writes design blueprints and implementation plans                                    |
+| `code-reviewer`       | Reviews diffs or files for bugs, logic errors, and convention issues                 |
+| `security-review`     | Audits pending git changes for exploitable vulnerabilities                           |
+| `docs-writer`         | Writes or revises repo docs and fact-checks them against the code                    |
+| `architecture-review` | Finds shallow modules, compares interface refactors, and hands off the chosen design |
+| `architecture-scout`  | Scans one area of a codebase for design friction without proposing fixes             |
+
+### Agents
+
+`agents/` holds read-only subagent definitions for `code-explorer`, `code-architect`, `code-reviewer`, and `architecture-scout` for Claude Code and OpenCode.
+
+`feature-dev` delegates exploration, architecture, and review to the first three. `docs-writer` uses `code-explorer` for research and fact-checking. `architecture-review` uses `architecture-scout` to find shallow modules and `code-architect` to compare interfaces, then hands the chosen design to `feature-dev` when it is installed.
+
+The installer copies these agents alongside their skills. Without them, or in tools like Codex, Antigravity, and Pi, those workflows fall back to the host's native subagents or run in the main session.
+
+## Getting started
+
+1. Copy `templates/AGENTS.md` into the root of your project. Copy `templates/CLAUDE.md` too if anyone on the team uses Claude Code.
+2. Run `install.sh` from inside your project to copy the skills and agents into place. It asks which app to target and whether to install for the current project or for your user account:
 
 ```sh
-~/dev/skills/install.sh
+/path/to/agent-kit/install.sh
 ```
 
-Or skip the questions:
+Or pass flags to skip the prompts:
 
 ```sh
-~/dev/skills/install.sh --target all --global          # every skill, every app, for your user
-~/dev/skills/install.sh -t claude feature-dev          # one skill (plus what it needs) in this project
-~/dev/skills/install.sh --help                          # all options
+/path/to/agent-kit/install.sh --target all --local          # every skill, every app, in this project
+/path/to/agent-kit/install.sh -t claude feature-dev         # one skill and its dependencies in this project
+/path/to/agent-kit/install.sh --target all --global         # every skill, every app, for your user
+/path/to/agent-kit/install.sh --help                        # all options
 ```
 
-It copies the files and creates any missing folders. Re-run it after pulling this repo to update an install. If an entry already exists and differs, it asks before replacing it, and backs up the old version to `~/.skills-backup/` first. `--force` replaces without asking.
+`install.sh` copies files and creates missing folders. If a destination already exists and differs from the source, the script asks before replacing it and moves the old version to `~/.skills-backup/` first. Pass `--force` to replace without asking, or `--dry-run` to preview what it would touch.
 
-| App         | Skills (project / global)               | Agents (project / global)                          |
-| ----------- | --------------------------------------- | -------------------------------------------------- |
-| Claude Code | `.claude/skills/` / `~/.claude/skills/` | `.claude/agents/` / `~/.claude/agents/`            |
-| Codex       | `.agents/skills/` / `~/.agents/skills/` | none                                               |
-| OpenCode    | `.agents/skills/` / `~/.agents/skills/` | `.opencode/agents/` / `~/.config/opencode/agents/` |
+| Target     | Local skills      | Global skills       | Local agents        | Global agents                |
+| ---------- | ----------------- | ------------------- | ------------------- | ---------------------------- |
+| `claude`   | `.claude/skills/` | `~/.claude/skills/` | `.claude/agents/`   | `~/.claude/agents/`          |
+| `opencode` | `.agents/skills/` | `~/.agents/skills/` | `.opencode/agents/` | `~/.config/opencode/agents/` |
+| `other`    | `.agents/skills/` | `~/.agents/skills/` | none                | none                         |
 
-## Agents
+### Other agents
 
-`agents/` holds read-only subagent definitions for `code-explorer`, `code-architect`, `code-reviewer`, and `architecture-scout`. `feature-dev` hands work to the first three. `docs-writer` uses `code-explorer` for research and fact-checking. `architecture-review` (based on Matt Pocock's `improve-codebase-architecture`) uses `architecture-scout` to find shallow modules and `code-architect` to compare alternative interfaces, then hands the chosen design to `feature-dev` if it is installed. The installer adds them alongside their skills. Without them, these workflows fall back to general-purpose subagents that are only told to stay read-only.
+Use `--target other` for tools that follow `AGENTS.md` and the Agent Skills layout, including Codex, Antigravity, and Pi. It copies skills into `.agents/skills/` for local installs or `~/.agents/skills/` for global installs without creating Claude Code or OpenCode agent files:
+
+```sh
+/path/to/agent-kit/install.sh --target other --local
+```
+
+Copy `templates/AGENTS.md` into the root of your project as well. Tool-specific notes:
+
+- **Codex.** Reads `AGENTS.md` at the repo root and skills in `.agents/skills/` or `~/.agents/skills/`. Multi-agent workflows use Codex's native subagents.
+- **Antigravity.** Reads `AGENTS.md` at the repo root and project skills in `.agents/skills/`. For a global install, put skills in `~/.agents/skills/` or `~/.gemini/config/skills/`. Workflows like `feature-dev`, `docs-writer`, and `architecture-review` use Antigravity's built-in subagents.
+- **Pi.** Reads `AGENTS.md` from the repo root and project skills in `.agents/skills/` or `.pi/skills/`. For a global install, put skills in `~/.agents/skills/` or `~/.pi/agent/skills/`. You can also invoke a skill directly with `/skill:<name>`. Without a subagent extension installed, Pi runs multi-agent workflows in the main session.
+- **Any other tool.** Put `templates/AGENTS.md` where the tool reads project instructions, or rename it to the filename the tool expects, and copy the skill directories into its skills folder. The files in `agents/` are optional. Without them, workflows fall back to native subagents or run in the main session.
+
+## Adapting it for your team
+
+`install.sh` copies files instead of symlinking them, so every repository owns its setup. Commit the installed skills, agents, and `AGENTS.md` to your project so teammates get the same defaults when they pull.
+
+From there, adapt the setup to the repo:
+
+- On first run, have your agent inspect the codebase and fill in the `Project map` and `Verification` sections in `AGENTS.md` with your real folders and test commands.
+- Edit `AGENTS.md` to match your habits. Change the branch naming rules, drop rows for skills you did not install, or add a `GLOSSARY.md` for domain terms.
+- Trim or rewrite any copied `SKILL.md` that gets in the way, and add your own skills in the same folder when your team hits repeating tasks.
+- If your team forks this repo as a shared baseline, re-run `install.sh` after pulling updates. It skips unchanged files and asks before overwriting anything you edited locally.
 
 ## Credits
 
-These skills are modified versions of work by:
+Several skills in this repo are modified versions of work by other authors:
 
-- **[waybarrios](https://github.com/waybarrios)**, from [opencode-power-pack](https://github.com/waybarrios/opencode-power-pack): `code-architect`, `code-explorer`, `code-reviewer`, `feature-dev`, and `security-review`. The first four derive from Anthropic's [claude-plugins-official](https://github.com/anthropics/claude-plugins-official) (Apache-2.0), and `security-review` from Anthropic's [claude-code-security-review](https://github.com/anthropics/claude-code-security-review) (MIT).
+- **[waybarrios](https://github.com/waybarrios)**, from [opencode-power-pack](https://github.com/waybarrios/opencode-power-pack): `code-architect`, `code-explorer`, `code-reviewer`, `feature-dev`, and `security-review`. The first four derive from Anthropic's [claude-plugins-official](https://github.com/anthropics/claude-plugins-official) under Apache-2.0, and `security-review` derives from Anthropic's [claude-code-security-review](https://github.com/anthropics/claude-code-security-review) under MIT.
 - **[mattpocock](https://github.com/mattpocock)**, from [skills](https://github.com/mattpocock/skills): `architecture-review` and `architecture-scout`, based on `improve-codebase-architecture`.
 - **[aicodeking](https://github.com/aicodeking)**, from [Fable-Cheap](https://github.com/aicodeking/Fable-Cheap): `lean-builds`.
 
@@ -44,4 +101,4 @@ Their licenses are in [`licenses/`](licenses/).
 
 ## License
 
-MIT, see [`LICENSE`](LICENSE). The skills adapted from others keep their original licenses in [`licenses/`](licenses/).
+MIT, see [`LICENSE`](LICENSE). Adapted skills keep their original licenses in [`licenses/`](licenses/).

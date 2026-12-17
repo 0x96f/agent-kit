@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# install.sh - install this repo's skills (and agents) for Claude Code, Codex, or OpenCode.
+# install.sh - install this repo's skills (and agents) for Claude Code, OpenCode, or other agents.
 #
 # Usage: install.sh [options] [skill ...]
-#   -t, --target T   claude | codex | opencode | all   (asked if omitted)
+#   -t, --target T   claude | opencode | other | all   (asked if omitted)
 #   -l, --local      install into the current project (default)
 #   -g, --global     install for your user account
 #   -f, --force      replace changed entries without asking (backed up first)
@@ -48,23 +48,23 @@ done
 
 # ---------------------------------------------------------------- questions
 if [ -z "$target" ]; then
-  [ -t 0 ] || die "no target given; pass --target claude|codex|opencode|all"
-  printf 'Install for:\n  1) Claude Code\n  2) Codex\n  3) OpenCode\n  4) All\n'
+  [ -t 0 ] || die "no target given; pass --target claude|opencode|other|all"
+  printf 'Install for:\n  1) Claude Code\n  2) OpenCode\n  3) Other (Codex, Antigravity, Pi, etc.)\n  4) All\n'
   while [ -z "$target" ]; do
     printf 'Choose [1-4]: '
     read -r answer || exit 1
     case $answer in
       1|claude)   target=claude ;;
-      2|codex)    target=codex ;;
-      3|opencode) target=opencode ;;
+      2|opencode) target=opencode ;;
+      3|other)    target=other ;;
       4|all)      target=all ;;
       *)          echo "Enter 1, 2, 3 or 4." ;;
     esac
   done
 fi
 case $target in
-  claude|codex|opencode|all) ;;
-  *) die "unknown target: $target (use claude, codex, opencode or all)" ;;
+  claude|opencode|other|all) ;;
+  *) die "unknown target: $target (use claude, opencode, other or all)" ;;
 esac
 
 if [ -z "$scope" ]; then
@@ -216,8 +216,8 @@ if want claude; then
   install_skills "$claude_skills"
   install_agents claude "$claude_agents"
 fi
-# Codex and OpenCode both read skills from .agents/skills.
-if want codex || want opencode; then
+# OpenCode and other standard agents read skills from .agents/skills.
+if want other || want opencode; then
   install_skills "$shared_skills"
 fi
 if want opencode; then
@@ -227,5 +227,5 @@ fi
 # ------------------------------------------------------------------ summary
 echo
 echo "Done: $installed installed, $replaced replaced, $unchanged already up to date, $skipped skipped."
-want codex && echo "Codex has no agent files here; feature-dev uses its native subagents."
+want other && echo "No agent files installed for other targets; workflows use native subagents or run in the main session."
 [ $((installed + replaced)) -eq 0 ] || echo "Start a new session so the app picks up the changes."
