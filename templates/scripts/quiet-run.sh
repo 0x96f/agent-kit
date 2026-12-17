@@ -40,7 +40,9 @@ if [ -z "$label" ]; then
   fi
 fi
 
-log_file=$(mktemp "${TMPDIR:-/tmp}/quiet-run-XXXXXX")
+tmp_base=${TMPDIR:-/tmp}
+tmp_base=${tmp_base%/}
+log_file=$(mktemp "${tmp_base}/quiet-run-XXXXXX")
 SECONDS=0
 
 rc=0
@@ -54,11 +56,19 @@ if [ "$rc" -eq 0 ]; then
 fi
 
 total_lines=$(wc -l < "$log_file" | tr -d ' ')
+no_trailing_nl=0
+if [ -s "$log_file" ] && [ "$(tail -c 1 "$log_file" | wc -l | tr -d ' ')" -eq 0 ]; then
+  total_lines=$((total_lines + 1))
+  no_trailing_nl=1
+fi
 printf 'FAIL %s (exit %s, %ss, %s lines, log: %s)\n' "$label" "$rc" "$elapsed" "$total_lines" "$log_file"
 if [ "$tail_lines" -gt 0 ] && [ "$total_lines" -gt 0 ]; then
   if [ "$total_lines" -gt "$tail_lines" ]; then
     printf '... showing last %s of %s lines ...\n' "$tail_lines" "$total_lines"
   fi
   tail -n "$tail_lines" "$log_file"
+  if [ "$no_trailing_nl" -eq 1 ]; then
+    printf '\n'
+  fi
 fi
 exit "$rc"

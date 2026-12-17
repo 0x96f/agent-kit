@@ -13,8 +13,75 @@ set -euo pipefail
 
 MAX_COPY_BYTES=5242880
 
+TMP_BASE=${TMPDIR:-/tmp}
+TMP_BASE=${TMP_BASE%/}
+
 usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { printf 'snapshot: %s\n' "$*" >&2; exit 2; }
+
+normalize_abs_path() {
+  awk -v p="$1" 'BEGIN {
+    n = split(p, parts, "/")
+    top = 0
+    for (i = 1; i <= n; i++) {
+      seg = parts[i]
+      if (seg == "" || seg == ".") continue
+      if (seg == "..") {
+        if (top > 0) top--
+      } else {
+        stack[++top] = seg
+      }
+    }
+    if (top == 0) {
+      print "/"
+    } else {
+      out = ""
+      for (i = 1; i <= top; i++) out = out "/" stack[i]
+      print out
+    }
+  }'
+}
+
+resolve_path_no_create() {
+  local p=$1
+  case "$p" in
+    /*) ;;
+    *) p="$PWD/$p" ;;
+  esac
+  local cur=$p suffix="" base parent real_cur collapsed
+  while [ ! -d "$cur" ]; do
+    base=$(basename -- "$cur")
+    suffix="/${base}${suffix}"
+    parent=$(dirname -- "$cur")
+    [ "$parent" != "$cur" ] || break
+    cur=$parent
+  done
+  real_cur=$(cd "$cur" && pwd -P)
+  collapsed=$(normalize_abs_path "${real_cur%/}${suffix}")
+  cur=$collapsed
+  suffix=""
+  while [ ! -d "$cur" ]; do
+    base=$(basename -- "$cur")
+    suffix="/${base}${suffix}"
+    parent=$(dirname -- "$cur")
+    [ "$parent" != "$cur" ] || break
+    cur=$parent
+  done
+  real_cur=$(cd "$cur" && pwd -P)
+  if [ "$real_cur" = "/" ]; then
+    printf '/%s\n' "${suffix#/}"
+  else
+    printf '%s%s\n' "$real_cur" "$suffix"
+  fi
+}
+
+current_branch_name() {
+  local root=$1 b=""
+  b=$(git -C "$root" symbolic-ref --quiet --short HEAD 2>/dev/null \
+    || git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null \
+    || true)
+  printf '%s' "${b:-HEAD}"
+}
 
 sha256_file() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -55,21 +122,27 @@ collect_worktree_tsv() {
   local root=$1 staged_f=$2 unstaged_f=$3 untracked_f=$4 out_tsv=$5
   : > "$out_tsv"
 
-  git_ro "$root" diff --cached --name-only > "$staged_f"
-  git_ro "$root" diff --name-only > "$unstaged_f"
+  git_ro "$root" diff --no-ext-diff --cached --name-only > "$staged_f"
+  git_ro "$root" diff --no-ext-diff --name-only > "$unstaged_f"
   git_ro "$root" ls-files --others --exclude-standard > "$untracked_f"
 
   local combined
-  combined=$(mktemp "${TMPDIR:-/tmp}/snapshot-paths-XXXXXX")
+  combined=$(mktemp "${TMP_BASE}/snapshot-paths-XXXXXX")
   cat "$staged_f" "$unstaged_f" "$untracked_f" | awk 'NF > 0' | LC_ALL=C sort -u > "$combined"
 
-  local path state fp
+  local path state fp idx_oid
   while IFS= read -r path; do
     state=""
-    if grep -Fxq "$path" "$staged_f"; then state="${state:+${state},}staged"; fi
-    if grep -Fxq "$path" "$unstaged_f"; then state="${state:+${state},}unstaged"; fi
-    if grep -Fxq "$path" "$untracked_f"; then state="${state:+${state},}untracked"; fi
+    if grep -Fxq -- "$path" "$staged_f"; then state="${state:+${state},}staged"; fi
+    if grep -Fxq -- "$path" "$unstaged_f"; then state="${state:+${state},}unstaged"; fi
+    if grep -Fxq -- "$path" "$untracked_f"; then state="${state:+${state},}untracked"; fi
     fp=$(file_fingerprint "$root/$path")
+    case ",$state," in
+      *,staged,*)
+        idx_oid=$(git -C "$root" rev-parse --verify ":$path" 2>/dev/null || echo "DELETED")
+        fp="${fp}|idx:${idx_oid}"
+        ;;
+    esac
     printf '%s\t%s\t%s\n' "$path" "$state" "$fp" >> "$out_tsv"
   done < "$combined"
 
@@ -84,10 +157,14 @@ cmd_before() {
       -h|--help) usage; exit 0 ;;
       --) shift; break ;;
       -*) die "unknown option: $1" ;;
-      *) dir=$1; shift; break ;;
+      *) break ;;
     esac
     shift
   done
+  if [ $# -ge 1 ]; then
+    dir=$1
+    shift
+  fi
   [ $# -eq 0 ] || die "unexpected extra arguments: $*"
   [ -d "$dir" ] || die "not a directory: $dir"
 
@@ -96,10 +173,14 @@ cmd_before() {
     || die "not a git repository: $dir (use a file-level before/after ledger instead)"
 
   if [ -n "$out_dir" ]; then
+    out_dir=$(resolve_path_no_create "$out_dir")
+    case "$out_dir" in
+      "$root"|"$root"/*) die "snapshot dir must be outside the repository: $out_dir" ;;
+    esac
     mkdir -p "$out_dir"
     out_dir=$(cd "$out_dir" && pwd -P)
   else
-    out_dir=$(mktemp -d "${TMPDIR:-/tmp}/feature-dev-XXXXXX")
+    out_dir=$(mktemp -d "${TMP_BASE}/feature-dev-XXXXXX")
   fi
 
   case "$out_dir" in
@@ -108,7 +189,7 @@ cmd_before() {
 
   local head_sha branch
   head_sha=$(git -C "$root" rev-parse --verify HEAD 2>/dev/null || echo "UNBORN")
-  branch=$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "HEAD")
+  branch=$(current_branch_name "$root")
 
   {
     printf 'REPO_ROOT=%q\n' "$root"
@@ -117,8 +198,8 @@ cmd_before() {
   } > "$out_dir/meta.env"
 
   git_ro "$root" status --porcelain=v1 > "$out_dir/before-status.txt"
-  git_ro "$root" diff > "$out_dir/unstaged.diff"
-  git_ro "$root" diff --cached > "$out_dir/staged.diff"
+  git_ro "$root" diff --no-ext-diff --no-textconv > "$out_dir/unstaged.diff"
+  git_ro "$root" diff --no-ext-diff --no-textconv --cached > "$out_dir/staged.diff"
 
   collect_worktree_tsv "$root" \
     "$out_dir/before-staged.list" \
@@ -126,6 +207,7 @@ cmd_before() {
     "$out_dir/before-untracked.list" \
     "$out_dir/preexisting.tsv"
 
+  rm -rf "$out_dir/before-files"
   mkdir -p "$out_dir/before-files"
   local path state fp abs dest sz
   while IFS=$'\t' read -r path state fp; do
@@ -136,8 +218,8 @@ cmd_before() {
       sz=$(file_size "$abs")
       if [ "$sz" -le "$MAX_COPY_BYTES" ]; then
         dest="$out_dir/before-files/$path"
-        mkdir -p "$(dirname "$dest")"
-        cp "$abs" "$dest"
+        mkdir -p "$(dirname -- "$dest")"
+        cp -f "$abs" "$dest"
       fi
     fi
   done < "$out_dir/preexisting.tsv"
@@ -176,11 +258,11 @@ cmd_after() {
 
   local current_head current_branch
   current_head=$(git -C "$root" rev-parse --verify HEAD 2>/dev/null || echo "UNBORN")
-  current_branch=$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "HEAD")
+  current_branch=$(current_branch_name "$root")
 
   git_ro "$root" status --porcelain=v1 > "$snap_dir/after-status.txt"
-  git_ro "$root" diff > "$snap_dir/after-unstaged.diff"
-  git_ro "$root" diff --cached > "$snap_dir/after-staged.diff"
+  git_ro "$root" diff --no-ext-diff --no-textconv > "$snap_dir/after-unstaged.diff"
+  git_ro "$root" diff --no-ext-diff --no-textconv --cached > "$snap_dir/after-staged.diff"
 
   collect_worktree_tsv "$root" \
     "$snap_dir/after-staged.list" \

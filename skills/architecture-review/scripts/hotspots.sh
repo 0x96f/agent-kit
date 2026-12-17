@@ -50,7 +50,9 @@ if [ "$scanned" -eq 0 ]; then
   log_args=(log -n "$commits" --name-only --pretty=format:)
 fi
 
-tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/hotspots-XXXXXX")
+tmp_base=${TMPDIR:-/tmp}
+tmp_base=${tmp_base%/}
+tmp_dir=$(mktemp -d "${tmp_base}/hotspots-XXXXXX")
 trap 'rm -rf "$tmp_dir"' EXIT
 
 git -C "$root" -c core.quotepath=false ls-files > "$tmp_dir/tracked.txt"
@@ -90,12 +92,13 @@ awk '
   }
 ' "$tmp_dir/tracked.txt" "$tmp_dir/touches.txt" > "$tmp_dir/counts.tsv"
 
-printf '\n== Top directories (touches | files | path)\n'
 awk -F'\t' '$1 == "DIR" { printf "%6d  %4d  %s\n", $2, $3, $4 }' "$tmp_dir/counts.tsv" \
-  | sort -k1,1nr -k2,2nr -k3,3 \
-  | head -n 15
+  | sort -k1,1nr -k2,2nr -k3,3 > "$tmp_dir/dirs.txt"
+awk -F'\t' '$1 == "FILE" { printf "%6d  %s\n", $2, $3 }' "$tmp_dir/counts.tsv" \
+  | sort -k1,1nr -k2,2 > "$tmp_dir/files.txt"
+
+printf '\n== Top directories (touches | files | path)\n'
+head -n 15 "$tmp_dir/dirs.txt"
 
 printf '\n== Top files (touches | path)\n'
-awk -F'\t' '$1 == "FILE" { printf "%6d  %s\n", $2, $3 }' "$tmp_dir/counts.tsv" \
-  | sort -k1,1nr -k2,2 \
-  | head -n "$limit"
+head -n "$limit" "$tmp_dir/files.txt"

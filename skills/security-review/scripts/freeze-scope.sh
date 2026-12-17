@@ -23,6 +23,8 @@ set -euo pipefail
 
 MAX_COPY_BYTES=5242880
 EMPTY_TREE=4b825dc642cb6eb9a060e54bf8d69288fbee4904
+TMP_BASE=${TMPDIR:-/tmp}
+TMP_BASE=${TMP_BASE%/}
 
 usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { printf 'freeze-scope: %s\n' "$*" >&2; exit 2; }
@@ -30,6 +32,62 @@ incomplete() {
   printf 'SCOPE_STATUS: incomplete\n'
   printf 'REASON: %s\n' "$*"
   exit 3
+}
+
+normalize_abs_path() {
+  awk -v p="$1" 'BEGIN {
+    n = split(p, parts, "/")
+    top = 0
+    for (i = 1; i <= n; i++) {
+      seg = parts[i]
+      if (seg == "" || seg == ".") continue
+      if (seg == "..") {
+        if (top > 0) top--
+      } else {
+        stack[++top] = seg
+      }
+    }
+    if (top == 0) {
+      print "/"
+    } else {
+      out = ""
+      for (i = 1; i <= top; i++) out = out "/" stack[i]
+      print out
+    }
+  }'
+}
+
+resolve_path_no_create() {
+  local p=$1
+  case "$p" in
+    /*) ;;
+    *) p="$PWD/$p" ;;
+  esac
+  local cur=$p suffix="" base parent real_cur collapsed
+  while [ ! -d "$cur" ]; do
+    base=$(basename -- "$cur")
+    suffix="/${base}${suffix}"
+    parent=$(dirname -- "$cur")
+    [ "$parent" != "$cur" ] || break
+    cur=$parent
+  done
+  real_cur=$(cd "$cur" && pwd -P)
+  collapsed=$(normalize_abs_path "${real_cur%/}${suffix}")
+  cur=$collapsed
+  suffix=""
+  while [ ! -d "$cur" ]; do
+    base=$(basename -- "$cur")
+    suffix="/${base}${suffix}"
+    parent=$(dirname -- "$cur")
+    [ "$parent" != "$cur" ] || break
+    cur=$parent
+  done
+  real_cur=$(cd "$cur" && pwd -P)
+  if [ "$real_cur" = "/" ]; then
+    printf '/%s\n' "${suffix#/}"
+  else
+    printf '%s%s\n' "$real_cur" "$suffix"
+  fi
 }
 
 sha256_file() {
@@ -75,6 +133,51 @@ git_ro() {
   git -C "$root" -c core.quotepath=false "$@"
 }
 
+git_head_entry_hash() {
+  local root=$1 path=$2 line mode oid
+  line=$(git_ro "$root" ls-tree HEAD -- "$path" 2>/dev/null | head -n 1 || true)
+  if [ -n "$line" ]; then
+    mode=${line%% *}
+    if [ "$mode" = "160000" ]; then
+      oid=$(printf '%s\n' "$line" | awk '{print $3}')
+      printf 'GITLINK:%s' "$oid" | sha256_stdin
+      return 0
+    fi
+  fi
+  git_ro "$root" show "HEAD:$path" 2>/dev/null | sha256_stdin
+}
+
+git_index_entry_hash() {
+  local root=$1 path=$2 line mode oid
+  line=$(git_ro "$root" ls-files --stage -- "$path" 2>/dev/null | head -n 1 || true)
+  if [ -z "$line" ]; then
+    printf 'MISSING'
+    return 0
+  fi
+  mode=${line%% *}
+  oid=$(printf '%s\n' "$line" | awk '{print $2}')
+  if [ "$mode" = "160000" ]; then
+    printf 'GITLINK:%s' "$oid" | sha256_stdin
+  else
+    git_ro "$root" cat-file blob "$oid" 2>/dev/null | sha256_stdin
+  fi
+}
+
+snapshot_index_blob() {
+  local root=$1 path=$2 dest_root=$3 line mode oid sz
+  case "$path" in /*|../*|*/../*|*/..) return 0 ;; esac
+  line=$(git_ro "$root" ls-files --stage -- "$path" 2>/dev/null | head -n 1 || true)
+  [ -n "$line" ] || return 0
+  mode=${line%% *}
+  [ "$mode" != "160000" ] && [ "$mode" != "120000" ] || return 0
+  oid=$(printf '%s\n' "$line" | awk '{print $2}')
+  sz=$(git_ro "$root" cat-file -s "$oid" 2>/dev/null || echo 0)
+  if [ "$sz" -le "$MAX_COPY_BYTES" ]; then
+    mkdir -p "$(dirname -- "$dest_root/$path")"
+    git_ro "$root" cat-file blob "$oid" > "$dest_root/$path"
+  fi
+}
+
 resolve_single_merge_base() {
   local root=$1 a=$2 b=$3
   local bases count
@@ -86,10 +189,11 @@ resolve_single_merge_base() {
   printf '%s' "$bases" | awk 'NF > 0 { print; exit }'
 }
 
-# Build worktree.patch and worktree-entries.tsv for a repo and optional path filter file.
-# If snapshot_dir is non-empty, copies exact file bytes into snapshot_dir/<path>.
+# Build worktree.patch, staged.patch, and worktree-entries.tsv for a repo and optional path filter file.
+# If snapshot_dir is non-empty, copies exact worktree bytes into snapshot_dir/<path>
+# and divergent staged blob bytes into staged_snapshot_dir/<path>.
 capture_worktree() {
-  local root=$1 patch_out=$2 entries_out=$3 path_file=$4 snapshot_dir=$5
+  local root=$1 patch_out=$2 staged_patch_out=$3 entries_out=$4 path_file=$5 snapshot_dir=$6 staged_snapshot_dir=$7
   local -a pargs=()
   if [ -s "$path_file" ]; then
     local p
@@ -98,21 +202,28 @@ capture_worktree() {
     done < "$path_file"
   fi
 
-  local ns_tmp untracked_tmp raw_entries
-  ns_tmp=$(mktemp "${TMPDIR:-/tmp}/fs-ns-XXXXXX")
-  untracked_tmp=$(mktemp "${TMPDIR:-/tmp}/fs-ut-XXXXXX")
-  raw_entries=$(mktemp "${TMPDIR:-/tmp}/fs-ent-XXXXXX")
+  local ns_tmp staged_ns_tmp untracked_tmp wt_hashes_tmp raw_entries
+  ns_tmp=$(mktemp "${TMP_BASE}/fs-ns-XXXXXX")
+  staged_ns_tmp=$(mktemp "${TMP_BASE}/fs-sns-XXXXXX")
+  untracked_tmp=$(mktemp "${TMP_BASE}/fs-ut-XXXXXX")
+  wt_hashes_tmp=$(mktemp "${TMP_BASE}/fs-wh-XXXXXX")
+  raw_entries=$(mktemp "${TMP_BASE}/fs-ent-XXXXXX")
 
   if [ ${#pargs[@]} -gt 0 ]; then
-    git_ro "$root" diff --find-renames HEAD -- "${pargs[@]}" > "$patch_out"
-    git_ro "$root" diff --find-renames --name-status HEAD -- "${pargs[@]}" > "$ns_tmp"
+    git_ro "$root" diff --no-ext-diff --no-textconv --find-renames HEAD -- "${pargs[@]}" > "$patch_out"
+    git_ro "$root" diff --no-ext-diff --no-textconv --find-renames --name-status HEAD -- "${pargs[@]}" > "$ns_tmp"
+    git_ro "$root" diff --no-ext-diff --no-textconv --cached --find-renames -- "${pargs[@]}" > "$staged_patch_out"
+    git_ro "$root" diff --no-ext-diff --no-textconv --cached --find-renames --name-status -- "${pargs[@]}" > "$staged_ns_tmp"
     git_ro "$root" ls-files --others --exclude-standard -- "${pargs[@]}" > "$untracked_tmp"
   else
-    git_ro "$root" diff --find-renames HEAD > "$patch_out"
-    git_ro "$root" diff --find-renames --name-status HEAD > "$ns_tmp"
+    git_ro "$root" diff --no-ext-diff --no-textconv --find-renames HEAD > "$patch_out"
+    git_ro "$root" diff --no-ext-diff --no-textconv --find-renames --name-status HEAD > "$ns_tmp"
+    git_ro "$root" diff --no-ext-diff --no-textconv --cached --find-renames > "$staged_patch_out"
+    git_ro "$root" diff --no-ext-diff --no-textconv --cached --find-renames --name-status > "$staged_ns_tmp"
     git_ro "$root" ls-files --others --exclude-standard > "$untracked_tmp"
   fi
 
+  : > "$wt_hashes_tmp"
   : > "$raw_entries"
 
   local status path1 path2 state paths_col hash_col del_col snap_target sz
@@ -124,13 +235,13 @@ capture_worktree() {
       D*)
         state="deleted"
         paths_col="$path1"
-        hash_col="pre:$(git_ro "$root" show "HEAD:$path1" 2>/dev/null | sha256_stdin)"
+        hash_col="pre:$(git_head_entry_hash "$root" "$path1")"
         del_col="deleted"
         ;;
       R*)
         state="renamed"
         paths_col="$path1 -> $path2"
-        hash_col="pre:$(git_ro "$root" show "HEAD:$path1" 2>/dev/null | sha256_stdin),cur:$(file_hash "$root/$path2")"
+        hash_col="pre:$(git_head_entry_hash "$root" "$path1"),cur:$(file_hash "$root/$path2")"
         snap_target="$path2"
         ;;
       C*)
@@ -165,6 +276,7 @@ capture_worktree() {
         ;;
     esac
     printf '%s | %s | worktree | %s | %s\n' "$state" "$paths_col" "$hash_col" "$del_col" >> "$raw_entries"
+    printf '%s\t%s\t%s\n' "$state" "$paths_col" "$hash_col" >> "$wt_hashes_tmp"
 
     if [ -n "$snapshot_dir" ] && [ -n "$snap_target" ]; then
       case "$snap_target" in
@@ -173,14 +285,72 @@ capture_worktree() {
           if [ -f "$root/$snap_target" ] && [ ! -L "$root/$snap_target" ]; then
             sz=$(wc -c < "$root/$snap_target" | tr -d ' ')
             if [ "$sz" -le "$MAX_COPY_BYTES" ]; then
-              mkdir -p "$(dirname "$snapshot_dir/$snap_target")"
-              cp "$root/$snap_target" "$snapshot_dir/$snap_target"
+              mkdir -p "$(dirname -- "$snapshot_dir/$snap_target")"
+              cp -f "$root/$snap_target" "$snapshot_dir/$snap_target"
             fi
           fi
           ;;
       esac
     fi
   done < "$ns_tmp"
+
+  # Record staged index entries that diverge from the working-tree view (e.g., MM reverted on disk, AD, partial staging).
+  while IFS=$'\t' read -r status path1 path2; do
+    [ -n "$status" ] || continue
+    del_col="none"
+    snap_target=""
+    case "$status" in
+      D*)
+        state="deleted"
+        paths_col="$path1"
+        hash_col="pre:$(git_head_entry_hash "$root" "$path1")"
+        del_col="deleted"
+        ;;
+      R*)
+        state="renamed"
+        paths_col="$path1 -> $path2"
+        hash_col="pre:$(git_head_entry_hash "$root" "$path1"),cur:$(git_index_entry_hash "$root" "$path2")"
+        snap_target="$path2"
+        ;;
+      C*)
+        state="copied"
+        paths_col="$path1 -> $path2"
+        hash_col="$(git_index_entry_hash "$root" "$path2")"
+        snap_target="$path2"
+        ;;
+      A*)
+        state="added"
+        paths_col="$path1"
+        hash_col="$(git_index_entry_hash "$root" "$path1")"
+        snap_target="$path1"
+        ;;
+      M*)
+        state="modified"
+        paths_col="$path1"
+        hash_col="$(git_index_entry_hash "$root" "$path1")"
+        snap_target="$path1"
+        ;;
+      T*)
+        state="typechange"
+        paths_col="$path1"
+        hash_col="$(git_index_entry_hash "$root" "$path1")"
+        snap_target="$path1"
+        ;;
+      *)
+        state="$status"
+        paths_col="$path1"
+        hash_col="$(git_index_entry_hash "$root" "$path1")"
+        snap_target="$path1"
+        ;;
+    esac
+    if grep -Fxq -- "$(printf '%s\t%s\t%s' "$state" "$paths_col" "$hash_col")" "$wt_hashes_tmp"; then
+      continue
+    fi
+    printf '%s | %s | staged | %s | %s\n' "$state" "$paths_col" "$hash_col" "$del_col" >> "$raw_entries"
+    if [ -n "$staged_snapshot_dir" ] && [ -n "$snap_target" ]; then
+      snapshot_index_blob "$root" "$snap_target" "$staged_snapshot_dir"
+    fi
+  done < "$staged_ns_tmp"
 
   local ut
   while IFS= read -r ut; do
@@ -194,8 +364,8 @@ capture_worktree() {
           if [ -f "$root/$ut" ] && [ ! -L "$root/$ut" ]; then
             sz=$(wc -c < "$root/$ut" | tr -d ' ')
             if [ "$sz" -le "$MAX_COPY_BYTES" ]; then
-              mkdir -p "$(dirname "$snapshot_dir/$ut")"
-              cp "$root/$ut" "$snapshot_dir/$ut"
+              mkdir -p "$(dirname -- "$snapshot_dir/$ut")"
+              cp -f "$root/$ut" "$snapshot_dir/$ut"
             fi
           fi
           ;;
@@ -204,7 +374,7 @@ capture_worktree() {
   done < "$untracked_tmp"
 
   LC_ALL=C sort "$raw_entries" > "$entries_out"
-  rm -f "$ns_tmp" "$untracked_tmp" "$raw_entries"
+  rm -f "$ns_tmp" "$staged_ns_tmp" "$untracked_tmp" "$wt_hashes_tmp" "$raw_entries"
 }
 
 cmd_freeze() {
@@ -370,10 +540,14 @@ cmd_freeze() {
 
   local created_tmp=0 out_dir=""
   if [ -n "$opt_out" ]; then
-    mkdir -p "$opt_out"
-    out_dir=$(cd "$opt_out" && pwd -P)
+    out_dir=$(resolve_path_no_create "$opt_out")
+    case "$out_dir" in
+      "$root"|"$root"/*) die "output dir must be outside the repository: $out_dir" ;;
+    esac
+    mkdir -p "$out_dir"
+    out_dir=$(cd "$out_dir" && pwd -P)
   else
-    out_dir=$(mktemp -d "${TMPDIR:-/tmp}/security-scope-XXXXXX")
+    out_dir=$(mktemp -d "${TMP_BASE}/security-scope-XXXXXX")
     created_tmp=1
   fi
 
@@ -398,27 +572,32 @@ cmd_freeze() {
   : > "$out_dir/committed-changes.txt"
   if [ "$base_source" != "explicit-pending-only" ] && [ "$base_sha" != "$head_sha" ]; then
     if [ ${#path_filters[@]} -gt 0 ]; then
-      git_ro "$root" diff --find-renames --name-status "$base_sha" "$head_sha" -- "${path_filters[@]}" \
+      git_ro "$root" diff --no-ext-diff --no-textconv --find-renames --name-status "$base_sha" "$head_sha" -- "${path_filters[@]}" \
         | LC_ALL=C sort > "$out_dir/committed-changes.txt"
     else
-      git_ro "$root" diff --find-renames --name-status "$base_sha" "$head_sha" \
+      git_ro "$root" diff --no-ext-diff --no-textconv --find-renames --name-status "$base_sha" "$head_sha" \
         | LC_ALL=C sort > "$out_dir/committed-changes.txt"
     fi
   fi
 
-  # Worktree snapshot (only in local mode).
+  # Worktree & staged snapshot (only in local mode).
   : > "$out_dir/worktree.patch"
+  : > "$out_dir/staged.patch"
   : > "$out_dir/worktree-entries.tsv"
-  local wt_patch_sha="none" wt_snapshot_sha="none"
+  rm -rf "$out_dir/worktree-files" "$out_dir/staged-files"
+  local wt_patch_sha="none" staged_patch_sha="none" wt_snapshot_sha="none"
   if [ "$worktree_included" = "yes" ]; then
-    mkdir -p "$out_dir/worktree-files"
+    mkdir -p "$out_dir/worktree-files" "$out_dir/staged-files"
     capture_worktree "$root" \
       "$out_dir/worktree.patch" \
+      "$out_dir/staged.patch" \
       "$out_dir/worktree-entries.tsv" \
       "$out_dir/path-filter.txt" \
-      "$out_dir/worktree-files"
+      "$out_dir/worktree-files" \
+      "$out_dir/staged-files"
     wt_patch_sha=$(sha256_file "$out_dir/worktree.patch")
-    wt_snapshot_sha=$(cat "$out_dir/worktree.patch" "$out_dir/worktree-entries.tsv" | sha256_stdin)
+    staged_patch_sha=$(sha256_file "$out_dir/staged.patch")
+    wt_snapshot_sha=$(cat "$out_dir/worktree.patch" "$out_dir/staged.patch" "$out_dir/worktree-entries.tsv" | sha256_stdin)
   fi
 
   # Combined ordered changed paths and states.
@@ -464,6 +643,7 @@ cmd_freeze() {
     printf 'HEAD_SHA=%q\n' "$head_sha"
     printf 'WORKTREE_INCLUDED=%q\n' "$worktree_included"
     printf 'WORKTREE_PATCH_SHA256=%q\n' "$wt_patch_sha"
+    printf 'STAGED_PATCH_SHA256=%q\n' "$staged_patch_sha"
     printf 'WORKTREE_SNAPSHOT_SHA256=%q\n' "$wt_snapshot_sha"
   } > "$out_dir/meta.env"
 
@@ -502,7 +682,7 @@ cmd_verify() {
   [ -f "$scope_dir/meta.env" ] || die "missing scope metadata in: $scope_dir"
 
   local REPO_ROOT="" SCOPE_ID="" MODE="" BASE_SHA="" HEAD_SHA=""
-  local WORKTREE_INCLUDED="" WORKTREE_PATCH_SHA256="" WORKTREE_SNAPSHOT_SHA256=""
+  local WORKTREE_INCLUDED="" WORKTREE_PATCH_SHA256="" STAGED_PATCH_SHA256="" WORKTREE_SNAPSHOT_SHA256=""
   # shellcheck disable=SC1091
   . "$scope_dir/meta.env"
 
@@ -520,20 +700,25 @@ cmd_verify() {
     exit 1
   fi
 
-  local tmp_dir cur_patch_sha cur_snap_sha
-  tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/security-verify-XXXXXX")
+  local tmp_dir cur_patch_sha cur_staged_sha cur_snap_sha
+  tmp_dir=$(mktemp -d "${TMP_BASE}/security-verify-XXXXXX")
   trap 'rm -rf "$tmp_dir"' EXIT
 
   capture_worktree "$REPO_ROOT" \
     "$tmp_dir/worktree.patch" \
+    "$tmp_dir/staged.patch" \
     "$tmp_dir/worktree-entries.tsv" \
     "$scope_dir/path-filter.txt" \
+    "" \
     ""
 
   cur_patch_sha=$(sha256_file "$tmp_dir/worktree.patch")
-  cur_snap_sha=$(cat "$tmp_dir/worktree.patch" "$tmp_dir/worktree-entries.tsv" | sha256_stdin)
+  cur_staged_sha=$(sha256_file "$tmp_dir/staged.patch")
+  cur_snap_sha=$(cat "$tmp_dir/worktree.patch" "$tmp_dir/staged.patch" "$tmp_dir/worktree-entries.tsv" | sha256_stdin)
 
-  if [ "$cur_patch_sha" = "$WORKTREE_PATCH_SHA256" ] && [ "$cur_snap_sha" = "$WORKTREE_SNAPSHOT_SHA256" ]; then
+  if [ "$cur_patch_sha" = "$WORKTREE_PATCH_SHA256" ] \
+    && [ "$cur_staged_sha" = "$STAGED_PATCH_SHA256" ] \
+    && [ "$cur_snap_sha" = "$WORKTREE_SNAPSHOT_SHA256" ]; then
     printf 'VERIFY: ok (%s)\n' "$SCOPE_ID"
     exit 0
   fi
@@ -542,6 +727,9 @@ cmd_verify() {
   printf 'EXPECTED_SNAPSHOT_SHA256: %s\n' "$WORKTREE_SNAPSHOT_SHA256"
   printf 'ACTUAL_SNAPSHOT_SHA256:   %s\n' "$cur_snap_sha"
   diff -u "$scope_dir/worktree-entries.tsv" "$tmp_dir/worktree-entries.tsv" || true
+  if [ "$cur_staged_sha" != "$STAGED_PATCH_SHA256" ]; then
+    echo "STAGED_INDEX_CHANGED: yes"
+  fi
   exit 1
 }
 

@@ -27,7 +27,7 @@ if [ "${ALLOW_SECRET_FILE:-0}" != "1" ]; then
   bad_files=""
   while IFS= read -r path; do
     [ -n "$path" ] || continue
-    base=$(basename "$path")
+    base=${path##*/}
     case "$base" in
       .env.example|.env.sample|.env.template|*.pub)
         continue
@@ -37,7 +37,7 @@ if [ "${ALLOW_SECRET_FILE:-0}" != "1" ]; then
 "
         ;;
     esac
-  done < <(git -c core.quotepath=false diff --cached --name-only --diff-filter=ACMR)
+  done < <(git -c core.quotepath=false diff --cached --no-ext-diff --name-only --diff-filter=ACMR)
 
   if [ -n "$bad_files" ]; then
     printf 'pre-commit: refusing to commit potential secret file(s):\n%s' "$bad_files" >&2
@@ -47,29 +47,66 @@ if [ "${ALLOW_SECRET_FILE:-0}" != "1" ]; then
 fi
 
 # 3. Scan only staged added lines for conflict markers, private keys, and placeholders.
-scan_out=$(git -c core.quotepath=false diff --cached -U0 --no-color --diff-filter=ACMR \
+scan_out=$(git -c core.quotepath=false -c diff.noprefix=false -c diff.mnemonicPrefix=false \
+  diff --cached --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ -U0 --no-color --diff-filter=ACMR \
   | awk -v allow_ph="${ALLOW_PLACEHOLDERS:-0}" '
     BEGIN {
       file = ""
       line = 0
+      in_hunk = 0
+      rem_old = 0
+      rem_new = 0
       hits = 0
       c_start = "<<<<<<< "
       c_end   = ">>>>>>> "
       k_begin = "-----BEGIN "
       k_end   = "PRIVATE KEY-----"
     }
-    /^\+\+\+ b\// {
+    /^diff --git / {
+      in_hunk = 0
+      rem_old = 0
+      rem_new = 0
+      next
+    }
+    in_hunk == 0 && /^\+\+\+ b\// {
       file = substr($0, 7)
+      sub(/\t$/, "", file)
       next
     }
-    /^@@ / {
-      # Parse +start from @@ -a,b +start,count @@
-      if (match($0, /\+[0-9]+/)) {
-        line = substr($0, RSTART + 1, RLENGTH - 1) + 0
+    in_hunk == 0 && /^@@ -/ {
+      rem_old = 0
+      rem_new = 0
+      if (match($0, /^@@ -[0-9]+(,[0-9]+)?/)) {
+        old_spec = substr($0, 5, RLENGTH - 4)
+        comma = index(old_spec, ",")
+        rem_old = (comma > 0) ? substr(old_spec, comma + 1) + 0 : 1
       }
+      if (match($0, /\+[0-9]+(,[0-9]+)?/)) {
+        new_spec = substr($0, RSTART + 1, RLENGTH - 1)
+        comma = index(new_spec, ",")
+        if (comma > 0) {
+          line = substr(new_spec, 1, comma - 1) + 0
+          rem_new = substr(new_spec, comma + 1) + 0
+        } else {
+          line = new_spec + 0
+          rem_new = 1
+        }
+      }
+      if (rem_old > 0 || rem_new > 0) in_hunk = 1
       next
     }
-    /^\+/ && !/^\+\+\+/ {
+    in_hunk == 0 {
+      next
+    }
+    /^\\ / {
+      next
+    }
+    rem_old > 0 && /^-/ {
+      rem_old--
+      if (rem_old == 0 && rem_new == 0) in_hunk = 0
+      next
+    }
+    rem_new > 0 && /^\+/ {
       text = substr($0, 2)
       if (index(text, c_start) == 1 || index(text, c_end) == 1) {
         if (hits < 20) printf "  %s:%d: conflict marker\n", file, line
@@ -82,6 +119,9 @@ scan_out=$(git -c core.quotepath=false diff --cached -U0 --no-color --diff-filte
         hits++
       }
       line++
+      rem_new--
+      if (rem_old == 0 && rem_new == 0) in_hunk = 0
+      next
     }
     END {
       if (hits > 20) printf "  ... %d more matches\n", hits - 20
