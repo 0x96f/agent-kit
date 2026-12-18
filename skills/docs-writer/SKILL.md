@@ -16,12 +16,12 @@ parent. Handle small wording fixes directly, without subagents.
 same name. Dispatch it the way `feature-dev` does:
 
 1. **Start a subagent** with the host's own mechanism:
-   - **Claude Code:** the Agent (Task) tool. Use the `code-explorer` agent if
-     it is defined. Otherwise use a read-only type such as `Explore`.
-   - **Codex:** a native subagent, or a custom agent named `code-explorer` if
-     one is configured.
-   - **OpenCode:** the task tool with the `code-explorer` subagent if one is
-     registered. Otherwise use `general`.
+   - **Hosts with custom agents** (Claude Code, OpenCode, Codex, Cursor, Grok
+     Build, GitHub Copilot, Gemini CLI, or Pi with a subagent extension): use
+     the `code-explorer` agent if registered, otherwise fall back to the host's
+     built-in read-only or general subagent.
+   - **Antigravity:** use the built-in read-only `research` subagent, or define
+     a read-only subagent via `define_subagent`.
    - **No subagent support:** do the work yourself in the parent and say so in
      the final summary.
 2. **Open the assignment** with: `Load and follow the code-explorer skill. Stay

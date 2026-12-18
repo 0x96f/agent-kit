@@ -74,9 +74,8 @@ Use this recovery order:
 `code-explorer`, `code-architect`, and `code-reviewer` are skills, not built-in agents. This workflow runs in Claude Code, Codex, OpenCode, and any other host that loads `SKILL.md` skills. Dispatch a specialist like this:
 
 1. **Start a subagent** with the host's own mechanism:
-   - **Claude Code:** the Agent (Task) tool. If the user has defined an agent named after the specialist, use it. Otherwise use a read-only type such as `Explore` for `code-explorer`, or `general-purpose`.
-   - **Codex:** a native subagent. If the user has configured a custom agent named after the specialist, use it.
-   - **OpenCode:** the task tool, with the subagent named after the specialist if one is registered. Otherwise use `general`.
+   - **Hosts with custom agents** (Claude Code, OpenCode, Codex, Cursor, Grok Build, GitHub Copilot, Gemini CLI, or Pi with a subagent extension): use the custom agent named after the specialist if registered. Otherwise fall back to the host's built-in read-only or general subagent (e.g., `Explore` / `general-purpose` in Claude Code, `general` in OpenCode, `explorer` in Codex).
+   - **Antigravity:** use the built-in read-only `research` subagent, or define a read-only subagent via `define_subagent`.
    - **Other hosts, or no subagent support:** perform the assignment yourself, in the parent, following recovery step 7.
 2. **Open the assignment** with: `Load and follow the <specialist> skill. Stay read-only: do not edit files, run state-changing commands, or start further subagents.` Follow that line with the assignment envelope.
 3. **If the skill is not loadable in the subagent,** include the body of the specialist's `SKILL.md` in the assignment. It sits next to this skill: `../<specialist>/SKILL.md`, relative to this file's directory.

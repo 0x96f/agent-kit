@@ -2,7 +2,7 @@
 
 A starter AI setup you can drop into any project and adapt as your team goes.
 
-Most repos either have no shared agent setup or collect one-off instructions that drift out of date. This repo gives you a simple starting point for coding agents that read `AGENTS.md` and `SKILL.md`. It ships with starter project instructions, eight skills, and four read-only subagents. The installer handles Claude Code, OpenCode, and other standard agents like Codex, Antigravity, and Pi. Copy it into a project, change the rules that clash with how your team works, and add your own pieces as the codebase grows.
+Most repos either have no shared agent setup or collect one-off instructions that drift out of date. This repo gives you a simple starting point for coding agents that read `AGENTS.md` and `SKILL.md`. It ships with starter project instructions, eight skills, and four read-only subagents. The installer handles Claude Code, OpenCode, Codex, Cursor, Grok Build, GitHub Copilot, Gemini CLI, Pi, and other standard agents like Antigravity. Copy it into a project, change the rules that clash with how your team works, and add your own pieces as the codebase grows.
 
 ## What is included
 
@@ -32,11 +32,11 @@ Each skill lives in `skills/<name>/SKILL.md`, the Agent Skills format read by Cl
 
 ### Agents
 
-`agents/` holds read-only subagent definitions for `code-explorer`, `code-architect`, `code-reviewer`, and `architecture-scout` for Claude Code and OpenCode.
+`agents/` holds read-only subagent definitions for `code-explorer`, `code-architect`, `code-reviewer`, and `architecture-scout` across Claude Code, OpenCode, Codex, Cursor, Grok Build, GitHub Copilot, Gemini CLI, and Pi.
 
 `feature-dev` delegates exploration, architecture, and review to the first three. `docs-writer` uses `code-explorer` for research and fact-checking. `architecture-review` uses `architecture-scout` to find shallow modules and `code-architect` to compare interfaces, then hands the chosen design to `feature-dev` when it is installed.
 
-The installer copies these agents alongside their skills. Without them, or in tools like Codex, Antigravity, and Pi, those workflows fall back to the host's native subagents or run in the main session.
+The installer copies the matching agent files alongside their skills for each selected target. For tools without static agent files (such as Antigravity, or Pi without a subagent extension), those workflows fall back to the host's built-in subagents or run in the main session.
 
 ## Getting started
 
@@ -49,43 +49,48 @@ git config core.hooksPath .githooks
 cp -R /path/to/agent-kit/templates/scripts scripts
 ```
 
-3. Run `install.sh` from inside your project to copy the skills and agents into place. It asks which app to target and whether to install for the current project or for your user account:
+3. Run `install.sh` from inside your project to copy the skills and agents into place. With no flags in a terminal, it walks you interactively through picking one or more targets, local vs. global scope, and which skills to install:
 
 ```sh
 /path/to/agent-kit/install.sh
 ```
 
-Or pass flags to skip the prompts:
+Or pass flags to skip the prompts (targets can be comma-separated or repeated):
 
 ```sh
-/path/to/agent-kit/install.sh --target all --local          # every skill, every app, in this project
-/path/to/agent-kit/install.sh -t claude feature-dev         # one skill and its dependencies in this project
-/path/to/agent-kit/install.sh --target all --global         # every skill, every app, for your user
-/path/to/agent-kit/install.sh --help                        # all options
+/path/to/agent-kit/install.sh --target claude,codex --local  # every skill for Claude Code and Codex, in this project
+/path/to/agent-kit/install.sh --target all --local           # every skill, every app, in this project
+/path/to/agent-kit/install.sh -t claude feature-dev          # one skill and its dependencies in this project
+/path/to/agent-kit/install.sh --target cursor --global       # every skill and agent for Cursor, for your user
+/path/to/agent-kit/install.sh --help                         # all options
 ```
 
-`install.sh` copies files and creates missing folders. If a destination already exists and differs from the source, the script asks before replacing it and moves the old version to `~/.skills-backup/` first. Pass `--force` to replace without asking, or `--dry-run` to preview what it would touch.
+`install.sh` copies files and creates missing folders. If a destination already exists and differs from the source, the script asks before replacing it and moves the old version to `~/.skills-backup/` first. Pass `--force` to replace without asking, `--interactive` to force the guided prompts, or `--dry-run` to preview what it would touch.
 
 | Target     | Local skills      | Global skills       | Local agents        | Global agents                |
 | ---------- | ----------------- | ------------------- | ------------------- | ---------------------------- |
 | `claude`   | `.claude/skills/` | `~/.claude/skills/` | `.claude/agents/`   | `~/.claude/agents/`          |
 | `opencode` | `.agents/skills/` | `~/.agents/skills/` | `.opencode/agents/` | `~/.config/opencode/agents/` |
+| `codex`    | `.agents/skills/` | `~/.agents/skills/` | `.codex/agents/`    | `~/.codex/agents/`           |
+| `cursor`   | `.agents/skills/` | `~/.agents/skills/` | `.cursor/agents/`   | `~/.cursor/agents/`          |
+| `grok`     | `.agents/skills/` | `~/.agents/skills/` | `.grok/agents/`     | `~/.grok/agents/`            |
+| `copilot`  | `.agents/skills/` | `~/.agents/skills/` | `.github/agents/`   | `~/.copilot/agents/`         |
+| `gemini`   | `.agents/skills/` | `~/.agents/skills/` | `.gemini/agents/`   | `~/.gemini/agents/`          |
+| `pi`       | `.agents/skills/` | `~/.agents/skills/` | `.pi/agents/`       | `~/.pi/agent/agents/`        |
 | `other`    | `.agents/skills/` | `~/.agents/skills/` | none                | none                         |
 
-### Other agents
+### Tool-specific notes
 
-Use `--target other` for tools that follow `AGENTS.md` and the Agent Skills layout, including Codex, Antigravity, and Pi. It copies skills into `.agents/skills/` for local installs or `~/.agents/skills/` for global installs without creating Claude Code or OpenCode agent files:
+Copy `templates/AGENTS.md` into the root of your project as well. Notes for individual tools:
 
-```sh
-/path/to/agent-kit/install.sh --target other --local
-```
-
-Copy `templates/AGENTS.md` into the root of your project as well. Tool-specific notes:
-
-- **Codex.** Reads `AGENTS.md` at the repo root and skills in `.agents/skills/` or `~/.agents/skills/`. Multi-agent workflows use Codex's native subagents.
-- **Antigravity.** Reads `AGENTS.md` at the repo root and project skills in `.agents/skills/`. For a global install, put skills in `~/.agents/skills/` or `~/.gemini/config/skills/`. Workflows like `feature-dev`, `docs-writer`, and `architecture-review` use Antigravity's built-in subagents.
-- **Pi.** Reads `AGENTS.md` from the repo root and project skills in `.agents/skills/` or `.pi/skills/`. For a global install, put skills in `~/.agents/skills/` or `~/.pi/agent/skills/`. You can also invoke a skill directly with `/skill:<name>`. Without a subagent extension installed, Pi runs multi-agent workflows in the main session.
-- **Any other tool.** Put `templates/AGENTS.md` where the tool reads project instructions, or rename it to the filename the tool expects, and copy the skill directories into its skills folder. The files in `agents/` are optional. Without them, workflows fall back to native subagents or run in the main session.
+- **Codex.** Reads `AGENTS.md` at the repo root, skills in `.agents/skills/`, and TOML subagents in `.codex/agents/` (`~/.codex/agents/` globally).
+- **Cursor.** Reads `AGENTS.md`, skills in `.agents/skills/`, and Markdown subagents in `.cursor/agents/` (also recognizes `.claude/agents/` and `.codex/agents/`).
+- **Grok Build.** Reads `AGENTS.md`, skills in `.agents/skills/`, and Markdown subagents in `.grok/agents/`.
+- **GitHub Copilot (VS Code).** Reads skills in `.agents/skills/` and `.agent.md` subagents in `.github/agents/` (`~/.copilot/agents/` globally).
+- **Gemini CLI.** Reads skills in `.agents/skills/` and Markdown subagents in `.gemini/agents/`.
+- **Pi.** Reads `AGENTS.md`, skills in `.agents/skills/` or `.pi/skills/`, and `.pi/agents/` when a subagent extension (such as `pi-subagents`) is installed. Without one, Pi runs multi-agent workflows in the main session.
+- **Antigravity.** Use `--target other`. Reads `AGENTS.md` at the repo root and project skills in `.agents/skills/` (globally `~/.agents/skills/` or `~/.gemini/config/skills/`). Antigravity has no static `agents/` folder; workflows use its built-in `research` subagent or `define_subagent` at runtime.
+- **Any other tool.** Use `--target other`, put `templates/AGENTS.md` where the tool reads project instructions, and copy the skill directories into its skills folder.
 
 ## Adapting it for your team
 
