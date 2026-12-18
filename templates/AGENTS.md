@@ -2,13 +2,13 @@
 
 ## Project map
 
-Not populated yet. On first use in this repository, explore the top-level layout, source and test directories, and any `GLOSSARY.md` or `docs` files, then replace this paragraph with a compact map of where things live.
+Not populated yet. On first use in this repository, ask the user whether you should scan the repo for the top-level layout, source and test directories, and any `GLOSSARY.md` or `docs` files, or if they want to provide them. Use the result to improve `AGENTS.md` by replacing this paragraph with a compact map of where things live.
 
 ## Verification
 
 Run targeted checks while iterating, and run the full checks before marking work complete. Wrap noisy build or test commands with `scripts/quiet-run.sh` when present so passing runs stay on one line. Every bug fix must include a test that fails without the fix. When code handles untrusted input such as file paths, archives, network or device replies, or stored secrets, add at least one hostile test per trust boundary.
 
-Not populated yet. On first use in this repository, inspect the project configuration and scripts to find the real lint, typecheck, targeted test, and full test commands, then replace this paragraph with that list.
+Not populated yet. On first use in this repository, ask the user whether you should inspect the project configuration and scripts for the real lint, typecheck, targeted test, and full test commands, or if they want to provide them. Use the result to improve `AGENTS.md` by replacing this paragraph with that list.
 
 ## Git workflow
 
